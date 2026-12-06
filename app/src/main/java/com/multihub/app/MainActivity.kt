@@ -16,11 +16,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.font.FontWeight
+import androidx.core.content.ContextCompat
+import com.multihub.app.overlay.FloatingService
 
 class MainActivity : ComponentActivity() {
+
+    private var startAfterPermission = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -28,14 +32,43 @@ class MainActivity : ComponentActivity() {
         setContent {
             MultiHubScreen(
                 onEnableOverlay = {
-                    val intent = Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:$packageName")
-                    )
-                    startActivity(intent)
+                    enableFloatingHub()
                 }
             )
         }
+    }
+
+    private fun enableFloatingHub() {
+        if (Settings.canDrawOverlays(this)) {
+            startFloatingService()
+        } else {
+            startAfterPermission = true
+
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:$packageName")
+            )
+
+            startActivity(intent)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+
+        if (
+            startAfterPermission &&
+            Settings.canDrawOverlays(this)
+        ) {
+            startAfterPermission = false
+            startFloatingService()
+        }
+    }
+
+    private fun startFloatingService() {
+        val intent = Intent(this, FloatingService::class.java)
+
+        ContextCompat.startForegroundService(this, intent)
     }
 }
 
@@ -44,11 +77,7 @@ fun MultiHubScreen(
     onEnableOverlay: () -> Unit
 ) {
     val slots = remember {
-        mutableStateListOf(
-            "Chrome",
-            "YouTube",
-            "Files"
-        )
+        mutableStateListOf("Chrome", "YouTube", "Files")
     }
 
     var nextSlot by remember { mutableIntStateOf(4) }
@@ -67,7 +96,6 @@ fun MultiHubScreen(
                     .fillMaxSize()
                     .padding(22.dp)
             ) {
-
                 Text(
                     text = "MULTIHUB",
                     color = accent,
