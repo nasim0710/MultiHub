@@ -1,15 +1,16 @@
 
 package com.multihub.app.overlay
 
-import android.app.Service
+import android.app.*
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.IBinder
 import android.view.Gravity
 import android.view.MotionEvent
-import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
@@ -18,27 +19,62 @@ import android.widget.TextView
 class FloatingService : Service() {
 
     private lateinit var windowManager: WindowManager
-
     private var bubble: TextView? = null
     private var panel: LinearLayout? = null
 
-    private lateinit var bubbleParams:
-        WindowManager.LayoutParams
-
-    private var panelParams:
-        WindowManager.LayoutParams? = null
+    private lateinit var bubbleParams: WindowManager.LayoutParams
 
     private val density: Float
         get() = resources.displayMetrics.density
 
-    private fun dp(value: Int): Int {
-        return (value * density).toInt()
-    }
+    private fun dp(value: Int) = (value * density).toInt()
 
     override fun onCreate() {
         super.onCreate()
+
         windowManager =
             getSystemService(WINDOW_SERVICE) as WindowManager
+
+        createNotificationChannel()
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                "multihub_channel",
+                "MultiHub Floating Service",
+                NotificationManager.IMPORTANCE_LOW
+            )
+
+            getSystemService(NotificationManager::class.java)
+                .createNotificationChannel(channel)
+        }
+    }
+
+    private fun startServiceNotification() {
+        val notification = if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+        ) {
+            Notification.Builder(this, "multihub_channel")
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+            .setContentTitle("MultiHub is running")
+            .setContentText("Floating Hub is active")
+            .setSmallIcon(android.R.drawable.ic_menu_view)
+            .setOngoing(true)
+            .build()
+
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(
+                101,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            )
+        } else {
+            startForeground(101, notification)
+        }
     }
 
     override fun onStartCommand(
@@ -47,6 +83,8 @@ class FloatingService : Service() {
         startId: Int
     ): Int {
 
+        startServiceNotification()
+
         if (bubble == null) {
             showBubble()
         }
@@ -54,15 +92,11 @@ class FloatingService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun createBackground(
-        color: Int,
-        radius: Float
-    ): GradientDrawable {
-        return GradientDrawable().apply {
+    private fun background(color: Int, radius: Int) =
+        GradientDrawable().apply {
             setColor(color)
-            cornerRadius = dp(radius.toInt()).toFloat()
+            cornerRadius = dp(radius).toFloat()
         }
-    }
 
     private fun showBubble() {
 
@@ -71,9 +105,8 @@ class FloatingService : Service() {
             textSize = 20f
             setTextColor(Color.BLACK)
             gravity = Gravity.CENTER
-            background = createBackground(
-                Color.rgb(102, 230, 194),
-                50f
+            background = background(
+                Color.rgb(102, 230, 194), 50
             )
             elevation = dp(8).toFloat()
         }
@@ -91,68 +124,53 @@ class FloatingService : Service() {
         }
 
         view.setOnTouchListener(
-            object : View.OnTouchListener {
+            object : android.view.View.OnTouchListener {
 
-                private var initialX = 0
-                private var initialY = 0
+                private var startX = 0
+                private var startY = 0
                 private var touchX = 0f
                 private var touchY = 0f
                 private var moved = false
 
                 override fun onTouch(
-                    v: View,
+                    v: android.view.View,
                     event: MotionEvent
                 ): Boolean {
 
                     when (event.action) {
 
                         MotionEvent.ACTION_DOWN -> {
-                            initialX = bubbleParams.x
-                            initialY = bubbleParams.y
-
+                            startX = bubbleParams.x
+                            startY = bubbleParams.y
                             touchX = event.rawX
                             touchY = event.rawY
-
                             moved = false
                             return true
                         }
 
                         MotionEvent.ACTION_MOVE -> {
-
                             val dx = event.rawX - touchX
                             val dy = event.rawY - touchY
 
                             if (
                                 kotlin.math.abs(dx) > dp(8) ||
                                 kotlin.math.abs(dy) > dp(8)
-                            ) {
-                                moved = true
-                            }
+                            ) moved = true
 
-                            bubbleParams.x =
-                                initialX + dx.toInt()
-
-                            bubbleParams.y =
-                                initialY + dy.toInt()
+                            bubbleParams.x = startX + dx.toInt()
+                            bubbleParams.y = startY + dy.toInt()
 
                             windowManager.updateViewLayout(
-                                view,
-                                bubbleParams
+                                view, bubbleParams
                             )
-
                             return true
                         }
 
                         MotionEvent.ACTION_UP -> {
-
-                            if (!moved) {
-                                togglePanel()
-                            }
-
+                            if (!moved) togglePanel()
                             return true
                         }
                     }
-
                     return false
                 }
             }
@@ -163,52 +181,36 @@ class FloatingService : Service() {
     }
 
     private fun togglePanel() {
-
-        if (panel != null) {
-            removePanel()
-        } else {
-            showPanel()
-        }
+        if (panel != null) removePanel()
+        else showPanel()
     }
 
     private fun showPanel() {
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(
-                dp(18),
-                dp(18),
-                dp(18),
-                dp(18)
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            background = background(
+                Color.rgb(29, 35, 45), 20
             )
-            background = createBackground(
-                Color.rgb(29, 35, 45),
-                20f
-            )
-            elevation = dp(10).toFloat()
         }
 
         val title = TextView(this).apply {
             text = "MULTIHUB"
             textSize = 18f
-            setTextColor(
-                Color.rgb(102, 230, 194)
-            )
-            setPadding(0, 0, 0, dp(8))
+            setTextColor(Color.rgb(102, 230, 194))
         }
 
         val message = TextView(this).apply {
             text = "Floating Hub is active."
             textSize = 14f
             setTextColor(Color.WHITE)
-            setPadding(0, 0, 0, dp(12))
+            setPadding(0, dp(12), 0, dp(12))
         }
 
         val closeButton = Button(this).apply {
             text = "Close Panel"
-            setOnClickListener {
-                removePanel()
-            }
+            setOnClickListener { removePanel() }
         }
 
         container.addView(title)
@@ -228,35 +230,30 @@ class FloatingService : Service() {
         }
 
         windowManager.addView(container, params)
-
         panel = container
-        panelParams = params
     }
 
     private fun removePanel() {
-
         panel?.let {
-            windowManager.removeView(it)
+            if (it.isAttachedToWindow) {
+                windowManager.removeView(it)
+            }
         }
-
         panel = null
-        panelParams = null
     }
 
     override fun onDestroy() {
-
         removePanel()
 
         bubble?.let {
-            windowManager.removeView(it)
+            if (it.isAttachedToWindow) {
+                windowManager.removeView(it)
+            }
         }
 
         bubble = null
-
         super.onDestroy()
     }
 
-    override fun onBind(intent: Intent?): IBinder? {
-        return null
-    }
+    override fun onBind(intent: Intent?): IBinder? = null
 }
